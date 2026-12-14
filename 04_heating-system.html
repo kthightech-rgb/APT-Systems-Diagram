@@ -158,7 +158,7 @@ footer{font-size:12.5px;color:var(--muted)}
 </style>
 
 <div class="wrap">
-<nav class="series" aria-label="설비 계통 시리즈"><span>시리즈</span><a href="index.html">목록</a><a href="01_power-receiving-system.html">1. 수전</a><a href="02_water-supply-system.html">2. 급수</a><a href="03_fire-protection-system.html">3. 소방</a><a href="04_heating-system.html" aria-current="page">4. 난방·급탕</a><a href="05_drainage-system.html">5. 오수·배수</a><a href="06_elevator-system.html">6. 승강기</a><a href="07_home-network-cctv.html">7. 홈네트워크·CCTV</a><a href="08_parking-ventilation-ev.html">8. 주차장 환기·EV</a></nav>
+<nav class="series" aria-label="설비 계통 시리즈"><span>시리즈</span><a href="index.html">목록</a><a href="01_power-receiving-system.html">1. 수전</a><a href="02_water-supply-system.html">2. 급수</a><a href="03_fire-protection-system.html">3. 소방</a><a href="04_heating-system.html" aria-current="page">4. 난방·급탕</a><a href="05_drainage-system.html">5. 오수·배수</a><a href="06_elevator-system.html">6. 승강기</a><a href="07_home-network-cctv.html">7. 홈네트워크·CCTV</a><a href="08_parking-ventilation-ev.html">8. 주차장 환기·EV</a><a href="09_heating-control-system.html">9. 난방 자동제어</a></nav>
 <header>
   <h1>난방설비 계통 따라가기</h1>
   <p class="lede">지역난방 단지를 기준으로, 열공급 사업자의 고온수가 단지 기계실 열교환기를 거쳐 세대 바닥 온돌과 수도꼭지 온수가 되기까지를 순서대로 짚어 봅니다. 3D 모형에서 설비를 누르거나 ‘다음’을 눌러 따라가세요. 드래그하면 회전, 휠·두 손가락으로 확대됩니다.</p>
@@ -257,7 +257,7 @@ const STEPS = [
  manage:["봉인이 끊기지 않았는지 확인하고 임의로 열거나 옮기지 않습니다.","적산 열량·유량·공급·회수 온도를 매일 같은 시각에 기록합니다.","월 검침값을 고지서와 대조하고 전년 같은 달과 비교합니다.","인입 차단밸브는 사업자와 협의 없이 잠그지 않습니다."],
  fault:"1차 열량계가 멈추거나 이상 값을 보이면 즉시 사업자에 알립니다. 고장 기간에는 사업자 기준에 따라 추정 청구될 수 있으므로 단지 운전기록을 근거 자료로 보관합니다."},
 {n:3,t:"차압유량조절밸브 · 온도조절밸브",a:"DPCV · TCV (1차측 유량·온도 제어)",z:"p1",band:[1],tag:"DPCV·TCV",
- role:"차압유량조절밸브(DPCV)는 사업자 배관 압력이 오르내려도 단지로 들어오는 1차 차압과 유량을 일정하게 묶어 계약 유량을 넘지 않게 합니다. 온도조절밸브(TCV)는 2차 공급온도 센서 신호를 받아 열교환기로 보내는 1차 고온수 양을 조절합니다. 바깥 기온에 따라 2차 공급온도 목표를 바꾸는 외기보상 제어를 함께 쓰는 단지가 많습니다.",
+ role:"차압유량조절밸브(DPCV)는 사업자 배관 압력이 오르내려도 단지로 들어오는 1차 차압과 유량을 일정하게 묶어 계약 유량을 넘지 않게 합니다. 온도조절밸브(TCV)는 2차 공급온도 센서 신호를 받아 열교환기로 보내는 1차 고온수 양을 조절합니다. 바깥 기온에 따라 2차 공급온도 목표를 바꾸는 외기보상 제어를 함께 쓰는 단지가 많습니다. 센서·자동제어반·밸브가 어떻게 맞물려 움직이는지는 9편 「난방 자동제어」에서 자세히 봅니다.",
  easy:"DPCV는 바깥 수압이 바뀌어도 집 수압을 일정하게 지키는 감압밸브, TCV는 샤워기 온도 레버를 대신 돌려 주는 자동 손입니다.",
  field:"1차 배관 위에 둥근 접시 모양 다이어프램이 달리고 가는 동관(신호관)이 이어진 밸브가 DPCV, 위에 전동 구동기가 얹힌 밸브가 TCV입니다. 자동제어 화면에서 TCV 개도(%)를 볼 수 있습니다.",
  manage:["DPCV 설정값은 사업자와 협의된 값이므로 임의로 바꾸지 않습니다.","TCV 개도와 2차 공급온도를 함께 기록합니다. 개도가 100%인데 온도가 오르지 않으면 열교환기 오염이나 1차 공급 부족을 의심합니다.","구동기 고장에 대비해 수동 조작 방법을 미리 익혀 둡니다.","신호관 막힘·누수와 밸브 축 누수를 점검합니다."],

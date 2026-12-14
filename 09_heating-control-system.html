@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>지역난방·급탕 자동제어 계통 따라가기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* layout: 구간 띠 → [3D 기계실 모형 | 설명 패널] → 제어 루프도 → 점검 주기표 → 약어 */
+:root{
+  --bg:#f1ede8; --surface:#faf8f5; --raise:#ffffff; --ink:#241e1a; --muted:#6a5f57; --line:#ddd3ca;
+  --p1:#a3241c; --sup:#c25f0a; --ret:#2a67b0; --dhw:#b02d7a; --focus:#0f7f76; --sig:#1f8a4c; --safe:#56607a;
+  --scene-bg:#e7e0d7; --scene-ground:#cdc3b6; --scene-line:#7a6e64;
+  --f-sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#16120f; --surface:#1e1915; --raise:#25201b; --ink:#ede6df; --muted:#a89c92; --line:#3a312a;
+  --p1:#ff6a5a; --sup:#ffa64d; --ret:#6aa8ff; --dhw:#f07ac0; --focus:#4fd1c0; --sig:#5fd08a; --safe:#a3acc4;
+  --scene-bg:#1a1511; --scene-ground:#2a231d; --scene-line:#8f8278; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#16120f; --surface:#1e1915; --raise:#25201b; --ink:#ede6df; --muted:#a89c92; --line:#3a312a;
+  --p1:#ff6a5a; --sup:#ffa64d; --ret:#6aa8ff; --dhw:#f07ac0; --focus:#4fd1c0; --sig:#5fd08a; --safe:#a3acc4;
+  --scene-bg:#1a1511; --scene-ground:#2a231d; --scene-line:#8f8278; color-scheme:dark}
+
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-sans);font-size:15px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 48px}
+.wrap{max-width:1360px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
+h1,h2,h3{text-wrap:balance;margin:0;line-height:1.3}
+h1{font-size:clamp(22px,3vw,30px);font-weight:700;letter-spacing:-.01em}
+h2{font-size:19px;font-weight:700}
+.mono{font-family:var(--f-mono)}
+button{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+
+header{display:flex;flex-direction:column;gap:14px}
+.lede{color:var(--muted);margin:0;max-width:68ch}
+.band{display:grid;grid-template-columns:1.1fr 1.4fr 1.4fr 1.1fr;border:1px solid var(--line);border-radius:6px;overflow:hidden;font-size:13px}
+.band div{padding:8px 12px;display:flex;flex-direction:column;gap:1px;border-right:1px solid var(--line);background:var(--surface);transition:background .3s;min-width:0}
+.band div:last-child{border-right:0}
+.band b{font-weight:600}
+.band span{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.band div[data-z="p1"].on{background:color-mix(in srgb,var(--p1) 15%,var(--surface))}
+.band div[data-z="plant"].on{background:color-mix(in srgb,var(--sup) 18%,var(--surface))}
+.band div[data-z="pipe"].on{background:color-mix(in srgb,var(--sup) 14%,var(--surface))}
+.band div[data-z="home"].on{background:color-mix(in srgb,var(--sup) 10%,var(--surface))}
+.band div.on b{color:var(--ink)}
+.band div::before{content:"";display:block;height:3px;border-radius:2px;margin-bottom:5px;background:var(--line)}
+.band div[data-z="p1"]::before{background:var(--p1)}
+.band div[data-z="plant"]::before,.band div[data-z="pipe"]::before{background:var(--sup)}
+.band div[data-z="home"]::before{background:linear-gradient(90deg,var(--sup),var(--dhw))}
+
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.view{position:relative;min-height:560px;height:min(76vh,720px);background:var(--scene-bg)}
+.view canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.view canvas:active{cursor:grabbing}
+.labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.tag{position:absolute;left:0;top:0;pointer-events:auto;transform:translate(-50%,-50%);display:flex;align-items:center;gap:5px;
+  border:1px solid var(--line);background:var(--raise);border-radius:999px;padding:2px 8px 2px 3px;font-size:12px;white-space:nowrap;cursor:pointer;
+  box-shadow:0 1px 3px rgb(0 0 0 / .12);transition:opacity .2s}
+.tag i{font-style:normal;font-family:var(--f-mono);font-weight:600;font-size:11px;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;color:#fff;background:var(--c)}
+.tag em{font-style:normal;font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.tag.on{border-color:var(--c);z-index:5;font-weight:600}
+.tag.on em{color:var(--ink)}
+.tag.dim{opacity:.55}
+.tools{position:absolute;top:10px;left:10px;display:flex;gap:6px;flex-wrap:wrap}
+.tools button,.nav button{border:1px solid var(--line);background:var(--raise);border-radius:6px;padding:6px 11px;font-size:13px;cursor:pointer}
+.tools button:hover,.nav button:hover{border-color:var(--muted)}
+.tools button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.legend{position:absolute;bottom:10px;left:10px;right:10px;width:max-content;max-width:calc(100% - 20px);display:flex;gap:4px 12px;flex-wrap:wrap;font-size:12px;background:color-mix(in srgb,var(--raise) 88%,transparent);border:1px solid var(--line);border-radius:6px;padding:5px 10px}
+.legend span{display:flex;align-items:center;gap:5px}
+.legend span::before{content:"";width:14px;height:3px;border-radius:2px;background:var(--c)}
+.hint{position:absolute;bottom:10px;right:10px;font-size:12px;color:var(--muted);background:color-mix(in srgb,var(--raise) 88%,transparent);border-radius:6px;padding:4px 8px}
+.nogl{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--muted)}
+
+.panel{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;height:min(76vh,720px);min-width:0}
+.ph{padding:16px 18px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.ph .meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.pill{font-size:11.5px;font-weight:600;padding:1px 8px;border-radius:999px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
+.ph h3{font-size:20px;font-weight:700}
+.ph .abbr{font-family:var(--f-mono);font-size:13px;color:var(--muted)}
+.progress{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px}
+.progress button{height:6px;border:0;border-radius:2px;background:var(--line);cursor:pointer;padding:0}
+.progress button.done{background:color-mix(in srgb,var(--ink) 35%,var(--line))}
+.progress button.on{background:var(--c)}
+.pb{padding:14px 18px;overflow:auto;flex:1;min-height:0;display:flex;flex-direction:column;gap:14px}
+.pb section{display:flex;flex-direction:column;gap:4px}
+.pb h4{margin:0;font-size:11.5px;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.pb p{margin:0}
+.pb ul,.pb ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.pb .easy{background:color-mix(in srgb,var(--c) 8%,var(--raise));border-radius:6px;padding:9px 12px}
+.pb .fault{border-left:3px solid var(--p1);padding-left:10px}
+.nav{display:flex;gap:8px;padding:12px 18px;border-top:1px solid var(--line);align-items:center}
+.nav .next{margin-left:auto;background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.nav .next:hover{border-color:var(--ink);opacity:.9}
+.nav small{color:var(--muted);font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.sld{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.sld .scroll{overflow-x:auto}
+.sld svg{display:block;min-width:1000px;width:100%;height:auto}
+.sld .node{cursor:pointer}
+.sld .node rect{fill:var(--raise);stroke:var(--line);stroke-width:1.2}
+.sld .node.on rect{stroke:var(--c);stroke-width:2.4}
+.sld .node:hover rect{stroke:var(--muted)}
+.sld text{fill:var(--ink);font-family:var(--f-sans)}
+.sld .ab{font-family:var(--f-mono);font-size:12.5px;font-weight:600}
+.sld .nm{font-size:11.5px;fill:var(--muted);paint-order:stroke;stroke:var(--surface);stroke-width:5px;stroke-linejoin:round}
+.sld .num{font-family:var(--f-mono);font-size:10px;font-weight:600;fill:#fff}
+.note{font-size:13px;color:var(--muted);margin:0}
+
+.two{display:grid;grid-template-columns:1.35fr 1fr;gap:20px}
+.box{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.03em}
+td:first-child{white-space:nowrap;font-weight:600}
+.safety{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13.5px}
+.safety b{font-weight:600;padding:3px 9px;border-radius:5px;background:var(--raise);border:1px solid var(--line)}
+.safety span{color:var(--muted)}
+.safety span:first-child{flex-basis:100%;color:var(--ink);font-weight:600}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:13.5px}
+dt{font-family:var(--f-mono);font-weight:600}
+dd{margin:0;color:var(--muted)}
+.en{font-family:var(--f-mono);font-size:12px;color:var(--muted);font-style:italic}
+dd .en{display:block}
+.ph .en{line-height:1.5}
+footer{font-size:12.5px;color:var(--muted)}
+
+@media (max-width:980px){
+  .stage{grid-template-columns:1fr}
+  .view{height:56vh;min-height:360px}
+  .panel{border-left:0;border-top:1px solid var(--line);height:auto}
+  .pb{overflow:visible}
+  .two{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .band{grid-template-columns:1fr 1fr}
+  .band div:nth-child(2){border-right:0}
+  .band div:nth-child(-n+2){border-bottom:1px solid var(--line)}
+  .hint{display:none}
+  .tag em{display:none}
+  .tag.on em{display:inline}
+  td:first-child{white-space:normal}
+}
+
+.series{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
+.series>span{color:var(--muted);margin-right:4px;font-weight:600}
+.series a{color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--raise);border-radius:999px;padding:3px 12px}
+.series a:hover{border-color:var(--muted)}
+.series a[aria-current="page"]{background:var(--ink);color:var(--bg);border-color:var(--ink);pointer-events:none}
+
+.band div[data-z="sens"].on{background:color-mix(in srgb,var(--sig) 14%,var(--surface))}
+.band div[data-z="ddc"].on{background:color-mix(in srgb,var(--sig) 22%,var(--surface))}
+.band div[data-z="act"].on{background:color-mix(in srgb,var(--sup) 16%,var(--surface))}
+.band div[data-z="mon"].on{background:color-mix(in srgb,var(--safe) 16%,var(--surface))}
+.band div[data-z="sens"]::before,.band div[data-z="ddc"]::before{background:var(--sig)}
+.band div[data-z="act"]::before{background:linear-gradient(90deg,var(--sup),var(--dhw))}
+.band div[data-z="mon"]::before{background:var(--safe)}
+</style>
+
+<div class="wrap">
+<nav class="series" aria-label="설비 계통 시리즈"><span>시리즈</span><a href="index.html">목록</a><a href="01_power-receiving-system.html">1. 수전</a><a href="02_water-supply-system.html">2. 급수</a><a href="03_fire-protection-system.html">3. 소방</a><a href="04_heating-system.html">4. 난방·급탕</a><a href="05_drainage-system.html">5. 오수·배수</a><a href="06_elevator-system.html">6. 승강기</a><a href="07_home-network-cctv.html">7. 홈네트워크·CCTV</a><a href="08_parking-ventilation-ev.html">8. 주차장 환기·EV</a><a href="09_heating-control-system.html" aria-current="page">9. 난방 자동제어</a></nav>
+<header>
+  <h1>지역난방·급탕 자동제어 계통 따라가기</h1>
+  <p class="lede">4편에서 본 기계실 설비가 ‘저절로’ 온도를 맞추는 원리입니다. 센서가 재고(감지), 자동제어반이 판단하고(판단), 밸브와 펌프가 움직이고(구동), 관리사무소 화면이 지켜보는(감시) 순서로 짚어 봅니다. 3D 모형에서 녹색 선은 신호선이며 알갱이가 신호가 가는 방향입니다. 드래그하면 회전, 휠·두 손가락으로 확대됩니다.</p>
+  <div class="band" id="band">
+    <div data-z="sens" data-b="0"><b>감지</b><span>온도·압력·차압 센서</span></div>
+    <div data-z="ddc" data-b="1"><b>판단</b><span>DDC 자동제어반</span></div>
+    <div data-z="act" data-b="2"><b>구동</b><span>밸브·펌프·보급수</span></div>
+    <div data-z="mon" data-b="3"><b>감시·수동</b><span>중앙감시·수동 전환</span></div>
+  </div>
+</header>
+
+<div class="stage">
+  <div class="view" id="view">
+    <canvas id="c" aria-label="지역난방 기계실 자동제어 3D 모형"></canvas>
+    <div class="labels" id="labels"></div>
+    <div class="tools">
+      <button id="btnAll" type="button">전체 보기</button>
+      <button id="btnTour" type="button" aria-pressed="false">자동 투어</button>
+      <button id="btnTags" type="button" aria-pressed="true">이름표</button>
+    </div>
+    <div class="legend">
+      <span style="--c:var(--p1)">1차 고온수</span>
+      <span style="--c:var(--sup)">2차 난방 공급</span>
+      <span style="--c:var(--ret)">환수·회수</span>
+      <span style="--c:var(--dhw)">급탕·환탕</span>
+      <span style="--c:var(--sig)">제어 신호선</span>
+    </div>
+    <div class="hint">← → 키로 단계 이동</div>
+  </div>
+  <aside class="panel" id="panel" aria-live="polite">
+    <div class="ph">
+      <div class="progress" id="progress"></div>
+      <div class="meta"><span class="mono" id="pNum">01</span><span class="pill" id="pZone">1차</span></div>
+      <h3 id="pTitle"></h3>
+      <div class="abbr" id="pAbbr"></div>
+      <div class="en" id="pEn"></div>
+    </div>
+    <div class="pb" id="pBody"></div>
+    <div class="nav">
+      <button type="button" id="prev">이전</button>
+      <small id="navHint"></small>
+      <button type="button" class="next" id="next">다음</button>
+    </div>
+  </aside>
+</div>
+
+<section class="sld">
+  <h2>제어 루프도로 다시 보기</h2>
+  <p class="note">자동제어 도면(제어 계통도)에서는 센서 → 자동제어반 → 밸브·펌프의 흐름으로 그려집니다. 점선 칸(2·10번)은 자동제어반을 거치지 않고 스스로 또는 직접 동작하는 장치입니다. 칸을 누르면 위 3D 모형이 해당 설비로 이동합니다.</p>
+  <div class="scroll"><svg id="sld" viewBox="0 0 1060 365" role="img" aria-label="지역난방 기계실 자동제어 루프도"></svg></div>
+</section>
+
+<div class="two">
+  <section class="box">
+    <h2>점검 주기 한눈에 보기</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>주기</th><th>무엇을</th><th>어디서</th></tr></thead>
+      <tbody>
+        <tr><td>매일</td><td>밤사이 경보 이력 확인, 외기온도·난방 공급온도(설정값과 현재값)·밸브 개도·펌프 주파수·차압·급탕·환탕 온도·보급수량을 운전일지에 기록(자동 일보와 대조)</td><td>중앙감시 화면·기계실</td></tr>
+        <tr><td>매월</td><td>현장 온도계·압력계와 화면 값 대조(센서 오차), 예비 펌프 자동 기동 시험, 저압·고온 경보 시험, 제어반 표시등·UPS 상태 확인</td><td>기계실·제어반</td></tr>
+        <tr><td>동절기 전</td><td>외기보상 설정 곡선·야간 설정 점검, 난방 온도조절밸브 0→100% 동작 시험, 수동 핸들·선택 스위치 조작 실습</td><td>제어반·밸브</td></tr>
+        <tr><td>반기·매년</td><td>자동제어 업체 정기점검(센서 교정, 구동기 동작 범위, 단자 조임, UPS 배터리), 설정값·프로그램 백업</td><td>기계실 전체</td></tr>
+        <tr><td>수시</td><td>설정값 변경 시 날짜·사람·내용 기록, 정전 복귀 후 자동 운전·시계·설정값 확인, 고온 차단 동작 확인</td><td>제어반·중앙감시</td></tr>
+      </tbody>
+    </table></div>
+    <div class="safety"><span>자동제어 고장 시 수동 운전 전환 순서</span><b>① 경보 내용·발생 시각 확인</b><span>→</span><b>② 현장 계기로 실제 온도·압력 확인</b><span>→</span><b>③ 선택 스위치 ‘수동’·표찰 부착</b><span>→</span><b>④ 밸브 수동 핸들 개도 고정·펌프 수동 운전</b><span>→</span><b>⑤ 30분~1시간 간격 온도 기록·조정</b><span>→</span><b>⑥ 수리 후 ‘자동’ 복귀·설정값 확인</b></div>
+    <div class="safety"><span>급탕 온도 이상 민원 진단 순서</span><b>① 화면 급탕 공급온도 추세</b><span>→</span><b>② 급탕 온도조절밸브 개도·구동기</b><span>→</span><b>③ 1차 공급온도(사업자)</b><span>→</span><b>④ 환탕펌프·환탕 온도</b><span>→</span><b>⑤ 급탕 열교환기 스케일</b><span>→</span><b>⑥ 해당 세대 수전·배관</b></div>
+  </section>
+  <section class="box">
+    <h2>약어 풀이</h2>
+    <dl id="gloss"></dl>
+  </section>
+</div>
+
+<footer>교육용 일반 구성 모형입니다. 단지마다 자동제어 업체·방식, 센서와 밸브 위치, 외기보상 설정값, 고온 차단 설치 여부, 열공급 사업자와의 관리 경계가 다르므로 실제 관리는 해당 단지의 자동제어 도면(제어 계통도·입출력 목록), 열 수급 계약서, 사업자 및 자동제어 업체 안내를 따르세요. 3D 감시 화면의 숫자는 예시입니다.</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function(){
+"use strict";
+// ───────── 단계 데이터 ─────────
+const ZONE = {p1:{n:"1차 고온수",c:"var(--p1)"}, heat:{n:"난방 제어",c:"var(--sup)"}, dhw:{n:"급탕 제어",c:"var(--dhw)"}, ctl:{n:"제어·감시",c:"var(--sig)"}, safe:{n:"안전·수동",c:"var(--safe)"}};
+const STEPS = [
+{n:1,t:"1차 인입 계측",a:"1차 공급·회수 온도센서(TE) · 압력계 · 1차 열량계 신호",z:"p1",band:[0],tag:"1차 계측",
+ role:"자동제어는 ‘재는 것’에서 시작합니다. 열공급 사업자의 고온수가 들어오는 1차 공급관과 회수관에 온도센서와 압력계를 두고, 1차 열량계의 순간 유량·열량 신호도 자동제어반으로 받습니다. 이 값으로 사업자 쪽 공급 상태가 정상인지, 단지가 열을 제대로 쓰고 돌려보내는지 판단합니다.",
+ easy:"환자를 보기 전에 체온과 혈압부터 재는 것과 같습니다. 1차 쪽 숫자는 ‘사업자가 보내 주는 열’의 건강 상태입니다.",
+ field:"기계실 인입부 배관에 꽂힌 막대형 온도센서, 둥근 압력계, 사업자 봉인이 된 열량계와 적산부입니다. 센서마다 가는 전선이 천장 케이블 트레이를 따라 자동제어반으로 갑니다.",
+ manage:["1차 공급·회수 온도, 압력, 순간 유량을 매일 같은 시각에 기록합니다.","현장 온도계·압력계 값과 중앙감시 화면 값을 매월 대조해 센서 오차를 찾습니다.","열량계는 사업자 설비이므로 봉인을 건드리지 않습니다. 단지 자동제어에는 신호선만 연결된 경우가 많습니다.","1차 공급온도가 평소보다 많이 낮으면 단지 설비보다 사업자 공급 상태를 먼저 문의합니다."],
+ fault:"1차 공급온도가 떨어지면 밸브를 아무리 열어도 2차 온도가 오르지 않습니다. 화면 경보가 ‘2차 온도 저하’로 떠도 1차 값을 먼저 보고, 사업자 측 문제이면 사업자에 복구 예정 시각을 문의합니다."},
+{n:2,t:"차압유량조절밸브 (자력식)",a:"DPCV · 신호관(임펄스관) · 다이어프램 · 설정 스프링",z:"p1",band:[2],tag:"DPCV",
+ role:"사업자 배관의 압력은 시간과 계절에 따라 오르내립니다. 차압유량조절밸브는 1차 공급관과 회수관의 압력 차를 가는 신호관으로 직접 느끼고, 다이어프램과 스프링 힘으로 스스로 열림을 바꿔 단지로 들어오는 차압과 유량을 일정하게 묶습니다. 전기나 자동제어반 없이 움직이는 ‘자력식’이라 정전 때도 동작합니다. 차압이 일정해야 뒤쪽 전동 온도조절밸브가 안정적으로 제어됩니다.",
+ easy:"전기 없이 스프링으로 움직이는 자동 감압밸브입니다. 바깥 수압이 출렁여도 집 안 수압은 일정하게 지켜 줍니다.",
+ field:"1차 회수관 쪽에 둥근 접시 모양 다이어프램이 위에 얹힌 밸브입니다. 가는 동관(신호관)이 공급관 쪽으로 이어져 있고, 설정 나사에 봉인이 된 경우가 많습니다.",
+ manage:["설정값(차압·최대 유량)은 열공급 사업자와 협의된 값이므로 임의로 바꾸지 않습니다.","신호관의 작은 밸브가 열려 있는지, 신호관이 막히거나 새지 않는지 확인합니다.","밸브 전후 압력을 평소에 기록해 두면 고장 판단에 도움이 됩니다.","비난방기 정비 때 다이어프램 손상 여부를 업체와 함께 확인합니다."],
+ fault:"다이어프램이 찢어지거나 신호관이 막히면 밸브가 제멋대로 열리거나 닫힙니다. 단지 전체 난방이 약해지거나 온도조절밸브 개도가 심하게 출렁이면 DPCV를 의심하고, 사업자와 협의해 정비합니다."},
+{n:3,t:"외기온도센서 · 외기보상 제어",a:"외기온도센서(OAT) · 외기온도별 난방 공급온도 설정 곡선",z:"heat",band:[0,1],tag:"외기센서",
+ role:"바깥이 추울수록 집은 열을 빨리 잃습니다. 외기보상 제어는 외기온도센서 값을 보고 2차 난방 공급온도 목표(설정값)를 자동으로 바꾸는 방식입니다. 추운 날은 높게, 포근한 날은 낮게 정해 둔 ‘설정 곡선’을 따라갑니다. 추운 날 덜 따뜻하고 포근한 날 너무 더운 문제를 줄이고 열요금도 아낍니다. 곡선 값은 단지마다 시운전 때 정하므로 화면에서 확인합니다.",
+ easy:"날씨를 보고 보일러 온도를 미리 올리고 내리는 눈치 빠른 관리 직원입니다.",
+ field:"건물 북쪽 외벽처럼 햇빛이 직접 닿지 않는 곳의 작은 센서 상자(햇빛 가리개 포함)입니다. 자동제어 화면에는 외기온도와 그에 맞춘 난방 공급온도 설정값이 함께 표시됩니다.",
+ manage:["센서가 햇빛, 배기구, 에어컨 실외기 바람을 받는 자리라면 값이 틀어집니다. 위치를 확인합니다.","화면 외기온도를 기상청 값이나 현장 온도계와 가끔 비교합니다.","설정 곡선은 동절기 전에 업체와 함께 점검하고, 바꾸면 날짜·사람·내용을 기록합니다.","민원이 많은 날의 외기온도와 공급온도를 기록해 두면 곡선 조정의 근거가 됩니다."],
+ fault:"외기센서가 고장 나면 엉뚱한 값이 들어가 단지 전체가 과열되거나 춥습니다. 화면 외기온도가 비현실적이면 센서 고장을 의심하고, 수리 전까지는 고정 설정값 운전으로 바꿉니다."},
+{n:4,t:"난방 공급·환수 온도센서",a:"2차 공급 TE(제어 기준값) · 환수 TE · 센서 보호관(서모웰)",z:"heat",band:[0],tag:"난방 TE",
+ role:"열교환기를 나온 2차 난방 공급관의 온도센서 값이 자동제어의 기준(현재값)입니다. 자동제어반은 이 값을 외기보상 설정값과 비교해 온도조절밸브를 얼마나 열지 정합니다. 환수 온도센서는 세대에서 열을 얼마나 쓰고 돌아왔는지(공급·환수 온도차)를 보여 줍니다.",
+ easy:"체온계입니다. 체온계가 틀리면 처방(밸브 열림)도 함께 틀립니다.",
+ field:"2차 공급·환수 배관에 꽂힌 막대형 센서와 머리 부분의 단자함입니다. 대개 배관에 붙은 보호관(서모웰) 안에 꽂혀 있어 물을 빼지 않고도 센서를 뽑아 교체할 수 있습니다. 옆에 바늘 온도계가 함께 달린 경우가 많습니다.",
+ manage:["바늘 온도계와 화면 값의 차이가 평소보다 벌어지면(예: 2~3℃ 이상) 센서 교정이나 교체를 검토합니다.","센서 단자함 뚜껑과 전선 고정 상태를 확인합니다. 배관 진동이나 물방울로 접촉 불량이 잘 생깁니다.","공급·환수 온도차를 매일 기록합니다. 평소보다 차이가 작으면 순환 이상을 의심합니다.","보온재 속에 묻힌 센서는 위치를 표시해 둡니다."],
+ fault:"공급온도 센서 선이 끊어지면 자동제어반이 아주 낮거나 높은 값으로 읽어 밸브를 끝까지 열거나 닫아 버립니다. 화면 값이 갑자기 튀면 센서·배선부터 보고, 그동안은 13단계 수동 운전으로 넘깁니다."},
+{n:5,t:"난방 온도조절밸브 · 전동 구동기",a:"TCV(난방) · 비례제어 구동기 · 수동 핸들",z:"heat",band:[2],tag:"TCV 난방",
+ role:"자동제어반의 명령을 받아 난방 열교환기로 들어가는 1차 고온수 양을 조절하는 ‘손’입니다. 공급온도가 설정값보다 낮으면 더 열고, 높으면 닫습니다. 0%(닫힘)부터 100%(완전 열림) 사이를 연속으로 움직이는 비례제어 방식이며, 자동제어반은 PID 계산으로 출렁임 없이 목표 온도에 맞춥니다.",
+ easy:"샤워기 온도 레버를 사람 대신 조금씩 돌려 주는 로봇 손입니다.",
+ field:"1차 공급관 위의 밸브 몸통과 그 위에 얹힌 전동 구동기입니다. 구동기 옆면에 개도 눈금(0~100%)과 수동 조작 핸들이 있고, 화면에는 ‘TCV 개도 ○○%’로 표시됩니다.",
+ manage:["화면 개도와 구동기 눈금이 맞는지 확인합니다.","개도가 늘 100% 근처인데 온도가 오르지 않으면 1차 공급 부족, 열교환기 오염, 스트레이너 막힘을 의심합니다.","개도가 쉴 새 없이 크게 출렁이면 PID 설정이나 DPCV 이상을 업체와 점검합니다.","동절기 전 0→100% 전 구간 동작 시험을 하고, 수동 핸들 조작 방법을 직원 모두가 익힙니다."],
+ fault:"구동기가 열린 채 멈추면 2차 과열, 닫힌 채 멈추면 단지 전체 난방 저하가 생깁니다. 구동기 전원을 확인하고, 수동 핸들로 적정 개도를 맞춘 뒤 온도를 보며 운전합니다(13단계)."},
+{n:6,t:"DDC 자동제어반",a:"컨트롤러 · 입출력 모듈(AI·AO·DI·DO) · 설정값·스케줄 · UPS",z:"ctl",band:[1],tag:"DDC반",
+ role:"자동제어의 ‘두뇌’입니다. 센서 값(아날로그 입력 AI)과 펌프 운전·고장 신호(디지털 입력 DI)를 받아, 미리 정한 설정값과 제어 프로그램에 따라 밸브 열림(아날로그 출력 AO)과 펌프 기동·정지(디지털 출력 DO)를 내보냅니다. 외기보상, 야간 설정 하향 같은 시간대별 스케줄과 경보 판단도 여기서 합니다.",
+ easy:"센서라는 눈과 밸브·펌프라는 손 사이에서 판단하는 두뇌입니다.",
+ field:"기계실 벽 쪽 회색 함 안의 컨트롤러, 입출력 모듈, 단자대, 전원부입니다. 문에는 터치 화면이나 표시등이 있습니다. 작은 UPS(무정전 전원)가 함께 들어 있는 경우가 많습니다.",
+ manage:["문을 열었을 때 컨트롤러 운전(RUN) 표시등과 통신 표시등이 정상인지 봅니다.","설정값과 제어 프로그램은 업체를 통해 백업해 두고, 설정을 바꾸면 날짜·사람·내용을 기록합니다.","UPS 배터리 상태와 교체 주기를 확인합니다.","제어반 안 먼지·습기·단자 풀림을 정기점검 때 함께 확인합니다."],
+ fault:"컨트롤러가 멈추면 출력이 ‘정지’ 또는 정해진 안전 위치로 갑니다. 화면에 통신 두절 경보가 뜨면 제어반 전원과 표시등을 먼저 보고, 복구 전까지 밸브와 펌프를 수동으로 운전하며 업체를 부릅니다."},
+{n:7,t:"순환펌프 차압 제어 · 교번 · 자동 절체",a:"차압 전송기(DPT) · 인버터 회전수 제어 · 고장 시 예비 펌프 기동",z:"heat",band:[0,2],tag:"펌프 차압",
+ role:"세대 각방 밸브가 많이 닫히면 배관 저항이 커져 공급·환수 압력 차(차압)가 올라갑니다. 차압 전송기가 이 값을 재서 자동제어반에 보내면, 인버터가 펌프 회전수를 낮춰 설정 차압을 유지합니다. 필요한 만큼만 돌리므로 전기를 아끼고 밸브 소음도 줄어듭니다. 운전 펌프가 고장 신호를 내면 예비 펌프가 자동으로 기동하고, 정해진 시간마다 운전 펌프를 바꿉니다(교번).",
+ easy:"물을 적게 쓰면 모터를 천천히, 많이 쓰면 빨리 돌리는 자동 가속 페달입니다.",
+ field:"2차 공급관과 환수관 사이에 가는 관 두 개로 연결된 작은 전송기 상자, 펌프 동력반 문의 인버터 화면(운전 주파수 Hz), 운전·고장 표시등입니다.",
+ manage:["설정 차압, 현재 차압, 인버터 주파수를 매일 기록합니다.","주파수가 늘 최대 근처라면 스트레이너 막힘, 밸브 닫힘, 슬러지를 의심합니다.","운전 펌프를 일부러 정지시켜 예비 펌프 자동 기동을 정기적으로 시험합니다(업체 입회 권장).","차압 전송기 신호관의 작은 밸브가 열려 있는지 확인합니다."],
+ fault:"차압 전송기가 고장 나면 펌프가 최저 또는 최고 속도로 고정됩니다. 인버터를 수동 주파수 운전으로 바꾸고 평소 주파수 근처로 맞춘 뒤 수리합니다. 펌프가 모두 서면 단지 전체 난방 순환이 멈추므로 즉시 수동으로 기동합니다."},
+{n:8,t:"배관 압력 유지 · 자동 보급수",a:"압력 전송기(PT) · 보급수 전자밸브 · 보급수 계량기 · 저압·고압 경보",z:"heat",band:[0,2],tag:"압력·보급수",
+ role:"2차 난방 배관은 물이 꽉 찬 밀폐 계통이라 일정 압력이 유지돼야 최상층까지 물이 올라갑니다. 압력 전송기가 배관 압력을 재다가 설정값 아래로 떨어지면 보급수 전자밸브(또는 보급수 펌프)를 열어 상수를 보충하고, 다시 오르면 닫습니다. 압력이 너무 낮거나 높으면 경보를 냅니다.",
+ easy:"자전거 타이어 공기압을 늘 재다가 빠지면 자동으로 채워 주는 장치입니다.",
+ field:"환수 배관 근처의 압력 전송기와 압력계, 상수 배관에 달린 전자밸브(코일 상자)와 보급수 계량기, 붉은 팽창탱크입니다.",
+ manage:["보급수 계량기 값을 매일 기록합니다. 보급수량이 갑자기 늘면 어딘가에서 새고 있다는 뜻입니다.","저압 경보 설정값과 실제 동작을 정기적으로 시험합니다.","팽창탱크 사전충전 압력을 확인합니다(4편 6단계).","전자밸브가 열린 채 붙어 계속 보급수가 들어가지 않는지 봅니다."],
+ fault:"보급수가 계속 들어가는데 압력이 오르지 않으면 큰 누수입니다. 동별 밸브로 구간을 나눠 누수 위치를 찾고, 필요하면 보급수 밸브를 잠가 침수를 막습니다. 압력이 계속 오르면 팽창탱크 고장이나 열교환기 내부 누설을 의심합니다(4편)."},
+{n:9,t:"급탕 온도조절밸브 · 급탕 공급온도",a:"TCV(급탕) · 급탕 공급 TE · 빠른 응답 제어",z:"dhw",band:[0,2],tag:"TCV 급탕",
+ role:"급탕 열교환기로 가는 1차 고온수 양을 조절해 세대로 나가는 온수 온도를 일정하게 지킵니다. 급탕은 아침·저녁에 사용량이 몰리고 순간적으로 바뀌어 난방보다 훨씬 빠르게 반응해야 합니다. 그래서 급탕 공급온도 센서를 열교환기 출구 가까이에 두고 짧은 주기로 제어합니다. 단지에 따라 전기 없이 감온통으로 움직이는 자력식 온도조절밸브를 쓰기도 합니다.",
+ easy:"샤워 도중 누가 물을 틀어도 온도가 크게 바뀌지 않게 재빨리 레버를 돌리는 손입니다.",
+ field:"급탕 열교환기로 가는 1차 공급관의 전동 밸브(또는 감온통이 달린 자력식 밸브), 급탕 출구 배관의 온도센서와 온도계입니다.",
+ manage:["급탕 공급온도를 사용량이 많은 시간과 적은 시간에 함께 기록합니다.","급탕온도를 너무 낮게 두면 레지오넬라균 위험, 너무 높으면 화상 위험이 있으므로 관련 지침과 단지 기준 범위를 유지합니다.","온도가 아침·저녁에만 떨어지면 밸브 용량, 응답 속도, 열교환기 스케일을 점검합니다.","수동 핸들 위치와 조작 방법을 표시해 둡니다."],
+ fault:"‘온수가 미지근해요’ 민원이 단지 전체이면 1차 공급온도 → TCV 개도·구동기 → 열교환기 스케일 순서로 봅니다. 일부 동·세대만이면 환탕(11단계)과 세대 수전을 먼저 봅니다."},
+{n:10,t:"급탕 과열 방지 · 고온 차단",a:"고온 차단 스위치(독립 안전장치) · 스프링 복귀형 구동기 · 고온 경보",z:"safe",band:[0,2],tag:"고온 차단",
+ role:"급탕 온도조절밸브가 열린 채 고장 나면 세대로 뜨거운 물이 나가 화상 사고가 날 수 있습니다. 그래서 자동제어와 별도로 고온 차단 스위치를 두어, 급탕 온도가 정해진 한계를 넘으면 구동기 전원을 끊어 밸브를 닫게 합니다. 전원이 끊기면 스프링 힘으로 스스로 닫히는 ‘스프링 복귀형’ 구동기를 쓰면 정전 때도 안전한 쪽(닫힘)으로 갑니다. 설치 여부와 방식은 단지마다 다릅니다.",
+ easy:"전기 포트의 과열 차단 장치와 같습니다. 두뇌(DDC)가 고장 나도 따로 작동하는 비상 브레이크입니다.",
+ field:"급탕 출구 배관에 꽂힌 별도의 온도 스위치(다이얼 눈금이 있는 경우가 많음), 차단 때 켜지는 경보 표시등, 구동기 명판의 ‘Spring Return’ 표기입니다. 3D에서 붉은 선이 DDC를 거치지 않고 구동기로 바로 가는 것을 보세요.",
+ manage:["고온 차단 설정값이 단지 기준에 맞는지 확인하고 임의로 올리지 않습니다.","정기점검 때 실제로 차단되는지 시험합니다(업체 입회).","급탕 구동기가 전원 차단 때 닫히는 형식인지 명판으로 확인해 둡니다.","고온 경보 이력이 잦으면 급탕 온도조절밸브 제어 상태를 점검합니다."],
+ fault:"‘물이 너무 뜨거워요’ 민원이나 고온 경보가 나면 즉시 급탕 온도조절밸브를 수동으로 닫는 쪽으로 돌리고 온도를 확인합니다. 화상 위험이 있으면 입주민에게 온수 사용 주의를 방송한 뒤 원인을 찾습니다."},
+{n:11,t:"급탕 환탕펌프 · 저탕조 · 환탕 온도",a:"환탕(순환)펌프 · 환탕 TE · 저탕조 · 열살균 운전(일부 단지)",z:"dhw",band:[0,2],tag:"환탕·저탕",
+ role:"세대에서 온수를 쓰지 않는 동안 배관 속 물이 식지 않도록 환탕펌프가 급탕을 계속 돌립니다. 환탕 온도가 떨어지면 펌프를 돌리고, 충분하면 멈추거나 시간표대로 운전합니다. 저탕조가 있는 단지는 사용량이 몰리는 시간에 대비해 데운 물을 모아 둡니다. 일부 단지는 레지오넬라균 대비로 정해진 시간에 급탕을 더 높은 온도로 돌리는 열살균 운전을 씁니다.",
+ easy:"정수기 온수를 늘 따뜻하게 두려고 물을 조금씩 계속 돌리는 것과 같습니다.",
+ field:"급탕 환탕관에 끼워진 작은 인라인 펌프, 환탕관 온도센서, 보온된 원통형 저탕조와 그 온도계입니다.",
+ manage:["환탕 온도를 매일 기록합니다. 급탕 공급온도와 차이가 크게 벌어지면 순환이 약한 것입니다.","환탕펌프 운전 시간표와 교번 상태를 확인합니다.","저탕조와 배관 말단 수질을 정기적으로 확인하고, 필요하면 레지오넬라 검사를 합니다.","열살균 운전을 쓰는 단지는 그 시간대에 세대 화상 주의 안내를 함께 합니다."],
+ fault:"‘물을 한참 틀어야 따뜻해져요’ 민원이 고층·말단 세대에 몰리면 환탕펌프 정지, 환탕 밸브 닫힘, 환탕 온도 설정을 차례로 확인합니다."},
+{n:12,t:"중앙감시 PC · 경보 · 운전 기록",a:"감시 화면(그래픽) · 경보 알림 · 추세 그래프 · 운전 일보",z:"ctl",band:[3],tag:"중앙감시",
+ role:"관리사무소나 방재실의 중앙감시 PC는 자동제어반과 통신해 온도·압력·밸브 개도·펌프 상태를 그림 화면으로 보여 줍니다. 이상 값이 생기면 경보를 띄우고(단지에 따라 문자 알림), 값을 시간대별로 저장해 추세 그래프와 운전 일보를 만들어 줍니다. 권한이 있으면 화면에서 설정값을 바꾸거나 펌프를 기동할 수도 있습니다.",
+ easy:"기계실의 CCTV 겸 블랙박스입니다. 지금 상태를 보여 주고 지난 기록을 남깁니다.",
+ field:"관리사무소 책상 위 별도 PC 화면에 기계실 배관 그림과 숫자가 떠 있고, 경보가 나면 붉은 표시와 경보음이 납니다. 출력한 운전 일보가 파일철에 모입니다.",
+ manage:["출근하면 밤사이 경보 이력부터 확인하고 처리 결과를 기록합니다.","추세 그래프로 공급온도, 밸브 개도, 펌프 주파수의 ‘평소 모양’을 익혀 두면 이상을 빨리 찾습니다.","설정 변경 권한은 담당자만 갖도록 비밀번호를 관리하고 변경 이력을 남깁니다.","PC와 통신 장비는 UPS에 연결하고, 보안 업데이트와 자료 백업 방법을 업체와 정해 둡니다."],
+ fault:"화면 값이 멈추거나 ‘통신 두절’이 뜨면 화면이 아니라 현장이 문제일 수 있습니다. 반드시 기계실에 가서 현장 계기와 표시등으로 실제 상태를 확인합니다."},
+{n:13,t:"자동 → 수동 전환 · 정전 후 복귀",a:"자동·정지·수동 선택 스위치 · 구동기 수동 핸들 · 수동 운전 기록",z:"safe",band:[2,3],tag:"수동 전환",
+ role:"자동제어는 편리하지만 센서, 제어반, 통신 중 하나만 고장 나도 엉뚱하게 움직일 수 있습니다. 이때는 선택 스위치를 ‘수동’으로 돌리고, 사람이 밸브 개도와 펌프 운전을 직접 정해 온도를 지킵니다. 정전 뒤 전원이 돌아오면 자동제어가 정상으로 복귀했는지, 설정값이 초기화되지 않았는지도 확인해야 합니다.",
+ easy:"자동차 크루즈 기능이 고장 나면 운전자가 직접 페달을 밟는 것과 같습니다.",
+ field:"현장 조작함이나 펌프 동력반의 ‘자동/정지/수동’ 선택 스위치, 구동기 위의 수동 핸들(또는 렌치 구멍), 수동 운전 중에 걸어 두는 표찰입니다.",
+ manage:["어느 스위치를 어느 쪽으로 돌리면 무엇이 수동이 되는지 기계실 벽에 순서도로 붙여 둡니다.","직원 모두가 수동 핸들 조작을 1년에 한 번 이상 실습합니다.","수동 운전 중에는 ‘수동 운전 중’ 표찰을 걸고 30분~1시간 간격으로 온도를 기록합니다.","정전 복귀 후 컨트롤러 시계, 설정값, 펌프 자동 기동을 확인합니다."],
+ fault:"자동 복귀를 잊으면 날씨가 바뀌어도 밸브가 그대로라 과열이나 난방 부족이 생깁니다. 수리가 끝나면 ‘자동’으로 되돌리고, 표찰을 떼고, 경보가 정상인지 확인한 뒤 기록을 마칩니다."}
+];
+const N = STEPS.length;
+const GLOSS = [["DDC","직접 디지털 제어(자동제어반)","Direct Digital Control"],["BAS","건물 자동제어·중앙감시 시스템","Building Automation System"],["AI","아날로그 입력(온도·압력 값)","Analog Input"],["AO","아날로그 출력(밸브 개도 명령)","Analog Output"],["DI","디지털 입력(운전·고장 신호)","Digital Input"],["DO","디지털 출력(기동·정지 명령)","Digital Output"],["SP","설정값(목표값)","Set Point"],["PV","현재값(측정값)","Process Variable"],["PID","비례·적분·미분 제어","Proportional-Integral-Derivative"],["TE","온도 검출기(온도센서)","Temperature Element"],["PT","압력 전송기","Pressure Transmitter"],["DPT","차압 전송기","Differential Pressure Transmitter"],["OAT","외기온도","Outdoor Air Temperature"],["TCV","온도조절밸브","Temperature Control Valve"],["DPCV","차압유량조절밸브","Differential Pressure Control Valve"],["INV","인버터(회전수 제어)","Inverter · VFD"],["UPS","무정전 전원장치","Uninterruptible Power Supply"],["HOA","수동·정지·자동 선택 스위치","Hand-Off-Auto Switch"]];
+const EN = Object.fromEntries(GLOSS.map(g=>[g[0],g[2]]));
+const STEP_EN = {1:["TE","PT"],2:["DPCV"],3:["OAT","SP"],4:["TE","PV"],5:["TCV","PID"],6:["DDC","AI","AO","DI","DO"],7:["DPT","INV"],8:["PT"],9:["TCV","TE"],10:["","High-Limit Cutout · Spring-Return Actuator"],11:["","DHW Recirculation Pump · Storage Tank"],12:["BAS"],13:["HOA"]};
+function enLine(n){const a=STEP_EN[n]; if(!EN[a[0]]&&a.length===2) return a[0]?`${a[0]} (${a[1]})`:a[1]; return a.map(k=>`${k} (${EN[k]})`).join(" · ");}
+
+// ───────── 패널·내비 ─────────
+const $ = s => document.querySelector(s);
+let cur = 1;
+const prog = $("#progress");
+STEPS.forEach(s=>{const b=document.createElement("button");b.type="button";b.setAttribute("aria-label",s.n+"단계 "+s.t);b.style.setProperty("--c",ZONE[s.z].c);b.onclick=()=>{stopTour();select(s.n);};prog.appendChild(b);});
+$("#gloss").innerHTML = GLOSS.map(g=>`<dt>${g[0]}</dt><dd>${g[1]} <span class="en">${g[2]}</span></dd>`).join("");
+
+function renderPanel(){
+  const s = STEPS[cur-1], z = ZONE[s.z];
+  const panel = $("#panel"); panel.style.setProperty("--c", z.c);
+  $("#pNum").textContent = String(s.n).padStart(2,"0")+" / "+String(N).padStart(2,"0");
+  $("#pZone").textContent = z.n; $("#pZone").style.setProperty("--c", z.c);
+  $("#pTitle").textContent = s.t; $("#pAbbr").textContent = s.a; $("#pEn").textContent = enLine(s.n);
+  $("#pBody").innerHTML =
+    `<section><h4>역할</h4><p>${s.role}</p></section>
+     <section class="easy"><h4>쉽게 말하면</h4><p>${s.easy}</p></section>
+     <section><h4>현장에서는</h4><p>${s.field}</p></section>
+     <section><h4>관리 포인트</h4><ul>${s.manage.map(m=>`<li>${m}</li>`).join("")}</ul></section>
+     <section class="fault"><h4>고장·민원 시</h4><p>${s.fault}</p></section>`;
+  $("#pBody").scrollTop = 0;
+  [...prog.children].forEach((b,i)=>{b.classList.toggle("on",i+1===cur);b.classList.toggle("done",i+1<cur);b.style.setProperty("--c",ZONE[STEPS[i].z].c);});
+  $("#prev").disabled = cur===1; $("#next").textContent = cur===N ? "처음으로" : "다음";
+  $("#navHint").textContent = cur<N ? "다음: "+STEPS[cur].t : "";
+  document.querySelectorAll("#band div").forEach(d=>d.classList.toggle("on", s.band.includes(+d.dataset.b)));
+  document.querySelectorAll("#sld .node").forEach(g=>g.classList.toggle("on", +g.dataset.n===cur));
+  document.querySelectorAll(".tag").forEach(t=>{t.classList.toggle("on",+t.dataset.n===cur);});
+}
+$("#prev").onclick=()=>{stopTour(); if(cur>1) select(cur-1);};
+$("#next").onclick=()=>{stopTour(); select(cur===N?1:cur+1);};
+document.addEventListener("keydown",e=>{
+  if(e.target.closest && e.target.closest("input,textarea,select")) return;
+  if(e.key==="ArrowRight"){stopTour(); select(cur===N?1:cur+1);} else if(e.key==="ArrowLeft"&&cur>1){stopTour(); select(cur-1);}
+});
+
+// ───────── 2D 제어 루프도 ─────────
+(function buildSLD(){
+  const svg = $("#sld");
+  const P = {1:[120,72],3:[120,147],4:[120,222],2:[120,312],6:[480,187],12:[480,58],13:[480,322],5:[840,62],7:[840,122],8:[840,182],9:[840,242],11:[840,302],10:[660,322]};
+  const zc = n=>ZONE[STEPS[n-1].z].c;
+  const W=124,H=40, DW=170, DH=150;
+  let h="";
+  const arrow=(x,y,dir,c)=>{const d=dir>0?6:-6;return `<path d="M${x-d},${y-4.5} L${x+d},${y} L${x-d},${y+4.5}" fill="none" stroke="${c}" stroke-width="2"/>`;};
+  const SIG="var(--sig)";
+  // 열 제목
+  h+=`<text x="${P[1][0]}" y="14" text-anchor="middle" class="nm">감지 · 센서 (입력 AI·DI)</text>`;
+  h+=`<text x="${P[5][0]}" y="14" text-anchor="middle" class="nm">구동 · 밸브·펌프 (출력 AO·DO)</text>`;
+  // 입력 → DDC
+  [1,3,4].forEach((n,i)=>{const [x,y]=P[n];const yy=P[6][1]-40+i*40;
+    h+=`<polyline points="${x+W/2},${y} ${x+W/2+60},${y} ${x+W/2+60},${yy} ${P[6][0]-DW/2},${yy}" fill="none" stroke="${SIG}" stroke-width="2.2" stroke-linejoin="round"/>`;
+    h+=arrow(P[6][0]-DW/2-8,yy,1,SIG);});
+  // DDC → 출력 (양방향: 센서 값 ↔ 운전 명령)
+  [5,7,8,9,11].forEach((n,i)=>{const [x,y]=P[n];const yy=P[6][1]-60+i*30;
+    h+=`<polyline points="${P[6][0]+DW/2},${yy} ${x-W/2-60},${yy} ${x-W/2-60},${y} ${x-W/2},${y}" fill="none" stroke="${SIG}" stroke-width="2.2" stroke-linejoin="round"/>`;
+    h+=arrow(x-W/2-8,y,1,SIG);
+    if(n!==5) h+=arrow(P[6][0]+DW/2+10,yy,-1,SIG);});
+  h+=`<text x="${(P[6][0]+DW/2+P[5][0]-W/2)/2-20}" y="${P[6][1]-DH/2-6}" text-anchor="middle" class="nm">→ 운전 명령 · ← 센서 값</text>`;
+  // DDC ↔ 중앙감시
+  h+=`<line x1="${P[6][0]}" y1="${P[12][1]+H/2}" x2="${P[6][0]}" y2="${P[6][1]-DH/2}" stroke="${SIG}" stroke-width="2.2" stroke-dasharray="6 4"/>`;
+  
+  // 수동 전환
+  h+=`<line x1="${P[6][0]}" y1="${P[6][1]+DH/2}" x2="${P[6][0]}" y2="${P[13][1]-H/2}" stroke="var(--safe)" stroke-width="2" stroke-dasharray="3 4"/>`;
+  h+=`<text x="${P[6][0]+8}" y="${P[6][1]+DH/2+16}" class="nm">자동 ↔ 수동</text>`;
+  // 고온 차단 → 급탕 TCV 직결
+  h+=`<polyline points="${P[10][0]+W/2},${P[10][1]} ${P[9][0]-W/2-22},${P[10][1]} ${P[9][0]-W/2-22},${P[9][1]+12} ${P[9][0]-W/2},${P[9][1]+12}" fill="none" stroke="var(--p1)" stroke-width="2.2" stroke-dasharray="5 3"/>`;
+  h+=arrow(P[9][0]-W/2-8,P[9][1]+12,1,"var(--p1)");
+  
+  // 자력식
+  h+=`<text x="${P[2][0]+70}" y="${P[2][1]+4}" class="nm">← 전기·DDC 없이 스스로 동작</text>`;
+  const AB={1:"1차 TE·PT",2:"DPCV",3:"OAT",4:"TE 난방",5:"TCV 난방",6:"DDC",7:"DPT · INV",8:"PT · 보급수",9:"TCV 급탕",10:"고온 차단",11:"환탕 P",12:"중앙감시",13:"HOA 수동"};
+  const NM={1:"1차 인입 계측",2:"자력식 차압",3:"외기온도",4:"공급·환수 온도",5:"1차 유량 조절",6:"자동제어반 · 두뇌",7:"펌프 회전수",8:"압력 유지",9:"급탕 온도",10:"독립 안전장치 · 직접 차단",11:"환탕·저탕",12:"경보·기록 · 통신",13:"고장 시 사람이"};
+  for(let n=1;n<=N;n++){
+    const [x,y]=P[n]; const big=n===6, w=big?DW:W, hh=big?DH:H;
+    h+=`<g class="node" data-n="${n}" style="--c:${zc(n)}" tabindex="0" role="button" aria-label="${n}단계 ${STEPS[n-1].t}">
+      <rect x="${x-w/2}" y="${y-hh/2}" width="${w}" height="${hh}" rx="6" ${n===2||n===10?'stroke-dasharray="4 3"':''}/>
+      <circle cx="${x-w/2}" cy="${y-hh/2}" r="9" fill="${zc(n)}"/><text x="${x-w/2}" y="${y-hh/2+3.5}" text-anchor="middle" class="num">${n}</text>
+      <text x="${x}" y="${y+(big?-4:4.5)}" text-anchor="middle" class="ab"${big?' style="font-size:20px"':''}>${AB[n]}</text>
+      <text x="${x}" y="${big?y+20:y+hh/2+15}" text-anchor="middle" class="nm">${NM[n]}</text></g>`;
+  }
+  svg.innerHTML=h;
+  svg.querySelectorAll(".node").forEach(g=>{
+    const go=()=>{stopTour();select(+g.dataset.n);document.querySelector(".stage").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});};
+    g.addEventListener("click",go); g.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();go();}});
+  });
+})();
+
+// ───────── 3D ─────────
+const REDUCE = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const view = $("#view"), canvas = $("#c"), labelsEl = $("#labels");
+let three = null;
+let tour = null;
+function stopTour(){ if(tour){clearInterval(tour);tour=null;$("#btnTour").setAttribute("aria-pressed","false");$("#btnTour").textContent="자동 투어";} }
+
+function select(n, opts){
+  cur = n; renderPanel();
+  try{ history.replaceState(null,"","#s"+n); }catch(e){}
+  if(three) three.focus(n, opts);
+}
+
+function init3D(){
+  if(!window.THREE || !THREE.OrbitControls) throw new Error("three");
+  const V = (x,y,z)=>new THREE.Vector3(x,y,z);
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 400);
+  const controls = new THREE.OrbitControls(camera, canvas);
+  controls.enableDamping = true; controls.dampingFactor = .08; controls.maxDistance = 120; controls.minDistance = 2;
+  controls.maxPolarAngle = Math.PI*0.62;
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8f877d, .78));
+  const sun = new THREE.DirectionalLight(0xfff6ec, .8);
+  sun.position.set(-20, 40, 30); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048,2048);
+  Object.assign(sun.shadow.camera,{left:-40,right:40,top:30,bottom:-30,near:5,far:120});
+  scene.add(sun);
+
+  const COL = {p1:0xa3241c, sup:0xc25f0a, ret:0x2a67b0, dhw:0xb02d7a, sig:0x1f8a4c, cw:0x8c9aa2, hl:0xc0392b};
+  const TOKEN = {p1:"--p1", sup:"--sup", ret:"--ret", dhw:"--dhw", sig:"--sig"};
+  const colorMats = {p1:[], sup:[], ret:[], dhw:[], sig:[]};
+  const pickables = [], groups = {}, anchors = {}, doors = [], edgeMats = [];
+  for(let i=1;i<=N;i++){groups[i]=new THREE.Group();scene.add(groups[i]);}
+  const mat = (color,o={}) => new THREE.MeshStandardMaterial(Object.assign({color,roughness:.75,metalness:.08},o));
+  const glass = (color,op) => new THREE.MeshStandardMaterial({color,transparent:true,opacity:op,depthWrite:false,roughness:.3});
+  function mesh(geo,m,x,y,z){const o=new THREE.Mesh(geo,m);o.position.set(x||0,y||0,z||0);return o;}
+  function box(w,h,d,c,x,y,z,o){const m=mesh(new THREE.BoxGeometry(w,h,d),typeof c==="number"?mat(c,o):c,x,y,z);m.castShadow=true;m.receiveShadow=true;return m;}
+  function cyl(r1,r2,h,c,x,y,z,seg){const m=mesh(new THREE.CylinderGeometry(r1,r2,h,seg||18),typeof c==="number"?mat(c):c,x,y,z);m.castShadow=true;return m;}
+  function cylX(r,h,c,x,y,z,seg){const m=cyl(r,r,h,c,x,y,z,seg);m.rotation.z=Math.PI/2;return m;}
+  function cylZ(r,h,c,x,y,z,seg){const m=cyl(r,r,h,c,x,y,z,seg);m.rotation.x=Math.PI/2;return m;}
+  function edges(obj,op){const l=new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry),new THREE.LineBasicMaterial({transparent:true,opacity:op||.55}));l.position.copy(obj.position);edgeMats.push(l.material);return l;}
+  function reg(step,obj,parent){(parent||groups[step]).add(obj);obj.traverse(o=>{if(o.isMesh){o.userData.step=step;pickables.push(o);}});return obj;}
+  function path(pts){const q=[pts[0]];for(let i=1;i<pts.length;i++){if(pts[i].distanceTo(q[q.length-1])>1e-3)q.push(pts[i]);}
+    const p=new THREE.CurvePath();for(let i=0;i<q.length-1;i++)p.add(new THREE.LineCurve3(q[i],q[i+1]));return p;}
+  const flows=[];
+  function pipe(step,pts,color,r,speed,gap){
+    const key = typeof color==="string"?color:null, hex = key?COL[key]:color;
+    const c=path(pts), len=c.getLength();
+    const tm=mat(hex,{roughness:.5});
+    const tube=new THREE.Mesh(new THREE.TubeGeometry(c,Math.max(8,Math.round(len*4)),r||.09,8,false),tm);
+    tube.castShadow=true; if(step) reg(step,tube); else scene.add(tube);
+    const pm=new THREE.MeshBasicMaterial({color:new THREE.Color(hex).lerp(new THREE.Color(0xffffff),.45)});
+    if(key&&colorMats[key]) colorMats[key].push({m:tm,p:false},{m:pm,p:true});
+    const k=Math.max(2,Math.round(len/(gap||2.2))), geo=new THREE.SphereGeometry(Math.max(.04,(r||.09)*1.12),10,8);
+    for(let i=0;i<k;i++){const s=new THREE.Mesh(geo,pm);scene.add(s);flows.push({s,c,len,off:i/k,speed:speed||2.2});}
+    return c;
+  }
+  // 신호선: 장치 ↔ DDC(-8, 3.15, -7.2). lane으로 트레이 위 겹침 방지
+  const DDC={x:-8,top:3.15,z:-7.2}; let lane=0;
+  function cable(step,p,toDDC,color){
+    const k=lane++, y=4.15-(k%4)*.07, zl=DDC.z+.35-(k%6)*.08;
+    let pts=[p,V(p.x,y,p.z),V(p.x,y,zl),V(DDC.x+.6-(k%6)*.2,y,zl),V(DDC.x+.6-(k%6)*.2,DDC.top,zl)];
+    if(!toDDC) pts=pts.reverse();
+    return pipe(step,pts,color||"sig",.028,1.3,.9);
+  }
+
+  // ── 바닥 · 기계실
+  const groundMat = new THREE.MeshStandardMaterial({color:0xcdc3b6,roughness:1});
+  const ground = mesh(new THREE.PlaneGeometry(140,90),groundMat,6,-.02,0);
+  ground.rotation.x=-Math.PI/2; ground.receiveShadow=true; scene.add(ground);
+  const room=mesh(new THREE.BoxGeometry(34,5,16),glass(0xd2c8bd,.07),0,2.5,0); room.renderOrder=5; scene.add(room); scene.add(edges(room,.6));
+  const fl=box(34,.1,16,0x9e968c,0,.02,0); fl.castShadow=false; scene.add(fl);
+  // 뒤쪽 외벽(북측) - 불투명 띠
+  const wall=box(34,5,.18,0xb9b0a4,0,2.5,-8.09); wall.material.transparent=true; wall.material.opacity=.55; scene.add(wall);
+  // 케이블 트레이
+  scene.add(box(30,.06,.55,0x8a8f93,0,4.45,-7.05,{metalness:.4}));
+  [-14,-4,6,16].forEach(x=>scene.add(box(.05,.5,.05,0x8a8f93,x,4.72,-7.05)));
+
+  // 판형 열교환기 (장식, 단계 없음)
+  function phe(cx,cy,cz,L,H,W){
+    const g=new THREE.Group(); g.position.set(cx,cy,cz);
+    const top=H/2+.25, fh=top+cy;
+    g.add(box(.18,fh,W+.25,0x3f5566,-L/2-.12,top-fh/2,0,{metalness:.3}));
+    g.add(box(.16,H+.4,W+.2,0x3f5566,L/2+.1,0,0,{metalness:.3}));
+    g.add(box(.2,fh,.2,0x4a4f52,L/2+.75,top-fh/2,0));
+    g.add(box(L+1,.09,.14,0x4a4f52,.12,H/2+.17,0)); g.add(box(L+1,.09,.14,0x4a4f52,.12,-H/2-.17,0));
+    const n=Math.max(10,Math.round(L/.08));
+    for(let i=0;i<n;i++) g.add(box(L/n*.6,H,W,i%2?0xc9cdd0:0xa6adb2,-L/2+(i+.5)*(L/n),0,0,{metalness:.5,roughness:.4}));
+    [.65,-.65].forEach(y=>{g.add(cylX(.15,.14,0x2c2c2c,-L/2-.25,y,0,14)); g.add(cylX(.13,.14,0x2c2c2c,L/2+.22,y,.35,14));});
+    scene.add(g); return g;
+  }
+  phe(-3,1.7,-4,2.4,2,1);
+  phe(-3,1.7,4,1.4,1.6,.8);
+
+  // 공통 부품
+  const PANEL=0xb7b0a2;
+  function cubicle(step,x,z0,w,inner,front){
+    const g=new THREE.Group(); g.position.set(x,0,z0);
+    const h=3,d=1.4;
+    g.add(box(w,h,.06,PANEL,0,h/2+.12,-d/2)); g.add(box(.06,h,d,PANEL,-w/2,h/2+.12,0)); g.add(box(.06,h,d,PANEL,w/2,h/2+.12,0));
+    g.add(box(w,.06,d,PANEL,0,h+.12,0)); g.add(box(w,.14,d,0x6e6a62,0,.07,0));
+    if(inner) inner(g);
+    const pivot=new THREE.Group(); pivot.position.set(-w/2,0,d/2+.03); g.add(pivot);
+    pivot.add(box(w-.02,h-.04,.05,PANEL,w/2,h/2+.12,0));
+    pivot.add(box(.05,.3,.08,0x333333,w-.18,1.6,.05));
+    if(front) front(pivot,w);
+    doors.push({pivot,step,a:0});
+    reg(step,g); return g;
+  }
+  const lamp=(p,x,y,c,z)=>{p.add(mesh(new THREE.SphereGeometry(.07,10,8),mat(c,{emissive:c,emissiveIntensity:.6}),x,y,z===undefined?.06:z));};
+  function tsensor(step,x,y,z,len){ // 막대 온도센서 + 단자 머리
+    reg(step,cyl(.035,.035,len||.45,0xd8d8d0,x,y+.32,z,8)); reg(step,cyl(.09,.09,.16,0x2f6a8f,x,y+(len||.45)/2+.36,z,12)); }
+  function gauge(step,x,y,z){ reg(step,cyl(.03,.03,.3,0x999999,x,y+.22,z,6)); const d=cyl(.13,.13,.05,0xf4f4ef,x,y+.45,z,16); d.rotation.x=Math.PI/2; reg(step,d); }
+  function valveBody(step,x,y,z){ return reg(step,mesh(new THREE.SphereGeometry(.24,16,12),mat(0x5b6266,{metalness:.4}),x,y,z)); }
+  function actuator(step,x,y,z,col){ // 전동 구동기
+    reg(step,cyl(.04,.04,.42,0x999999,x,y+.38,z+.1,8)); reg(step,cyl(.04,.04,.42,0x999999,x,y+.38,z-.1,8));
+    reg(step,box(.5,.5,.42,col||0x2f6a8f,x,y+.82,z));
+    reg(step,box(.24,.1,.02,0x5fd08a,x,y+.86,z+.22,{emissive:0x1f7a44}));
+  }
+
+  // ── 1. 1차 인입 계측 (공급 y2.35 z-.8 / 회수 y1.05 z.8)
+  const Y1=2.35, Y0=1.05;
+  pipe(1,[V(-26,Y1,-.8),V(-8,Y1,-.8)],"p1",.16,2.4);
+  [[-26,-17,Y1,-.8],[-26,-17,Y0,.8]].forEach(a=>{const t=cylX(.34,a[1]-a[0],new THREE.MeshStandardMaterial({color:0x5d5048,transparent:true,opacity:.28,depthWrite:false}),(a[0]+a[1])/2,a[2],a[3],12);reg(1,t);});
+  tsensor(1,-14,Y1,-.8); tsensor(1,-14,Y0,.8);
+  gauge(1,-15.6,Y1,-.8); gauge(1,-15.6,Y0,.8);
+  reg(1,cylX(.22,.6,0x2d5f86,-15,Y0,.8,16));
+  reg(1,cyl(.04,.04,1.3,0x6b6b6b,-15,.65,2.0,8)); reg(1,box(.55,.65,.16,0xf0eee8,-15,1.55,2.0));
+  reg(1,box(.36,.16,.02,0x23272a,-15,1.65,2.09)); reg(1,box(.08,.08,.03,0xf2c230,-15,1.4,2.09,{emissive:0x3a2a00}));
+  cable(1,V(-14,Y1+.65,-.8),true); cable(1,V(-15,1.9,2.0),true);
+  anchors[1]=V(-14.6,3.3,0);
+
+  // ── 2. DPCV (회수관) · 신호관
+  pipe(2,[V(-9.5,Y0,.8),V(-26,Y0,.8)],"ret",.16,2.4);
+  valveBody(2,-12.3,Y0,.8);
+  reg(2,cyl(.05,.05,.35,0x888888,-12.3,Y0+.4,.8,8));
+  reg(2,cyl(.38,.38,.14,0x3e4a52,-12.3,Y0+.62,.8,24));
+  reg(2,cyl(.09,.09,.45,0x6d7a82,-12.3,Y0+.92,.8,12));
+  pipe(2,[V(-12,Y0+.62,.8),V(-11.8,Y0+.62,.8),V(-11.8,Y0+.62,-.8),V(-11.8,Y1-.12,-.8)],0xb87333,.025,.5,.6);
+  anchors[2]=V(-12.3,2.0,.8);
+
+  // ── 5. 난방 1차 분기 · TCV(난방)
+  pipe(5,[V(-8,Y1,-.8),V(-8,Y1,-4),V(-4.45,Y1,-4)],"p1",.13,2.2);
+  pipe(5,[V(-4.45,Y0,-4),V(-9.5,Y0,-4),V(-9.5,Y0,.8)],"ret",.13,2.2);
+  valveBody(5,-6.3,Y1,-4); actuator(5,-6.3,Y1,-4);
+  cable(5,V(-6.3,Y1+1.07,-4),false);
+  anchors[5]=V(-6.3,3.6,-4);
+
+  // ── 9. 급탕 1차 분기 · TCV(급탕)
+  pipe(9,[V(-8,Y1,-.8),V(-8,Y1,4),V(-4.45,Y1,4)],"p1",.11,2.2);
+  pipe(9,[V(-4.45,Y0,4),V(-9.5,Y0,4),V(-9.5,Y0,.8)],"ret",.11,2.2);
+  valveBody(9,-6.3,Y1,4); actuator(9,-6.3,Y1,4,0x7a2a5a);
+  cable(9,V(-6.3,Y1+1.07,4),false);
+
+  // ── 4. 난방 2차 공급 · 공급·환수 온도센서
+  pipe(4,[V(-1.58,Y1,-3.65),V(-.8,Y1,-3.65),V(-.8,Y1,-4),V(20,Y1,-4)],"sup",.14,2.4);
+  tsensor(4,1.5,Y1,-4); gauge(4,2.3,Y1,-4);
+  tsensor(4,1.5,Y0,-6); gauge(4,2.3,Y0,-6);
+  cable(4,V(1.5,Y1+.65,-4),true); cable(4,V(1.5,Y0+.65,-6),true);
+  anchors[4]=V(1.9,3.4,-4.6);
+
+  // ── 7. 환수 · 순환펌프 3대 · 차압 전송기 · 인버터반
+  pipe(7,[V(20,Y0,-6),V(-.8,Y0,-6),V(-.8,Y0,-3.65),V(-1.58,Y0,-3.65)],"ret",.14,2.4);
+  const pumps=[];
+  [5,7,9].forEach(x=>{
+    const g=new THREE.Group(); g.position.set(x,0,-6);
+    g.add(box(1.4,.16,.7,0x4a4e50,0,.08,0));
+    g.add(cylX(.24,.7,0x2f6f9f,.3,.42,0,18)); g.add(cylX(.27,.08,0x2a5a80,.66,.42,0,18));
+    g.add(cylZ(.3,.3,0x3a4a55,-.35,.42,0,20));
+    g.add(box(.08,.08,.3,0x222222,-.05,.42,0));
+    reg(7,g); pumps.push({disk:g.children[g.children.length-1]});
+    pipe(7,[V(x-.35,.7,-6),V(x-.35,Y0,-6)],"ret",.07,1,.5);
+  });
+  reg(7,box(.3,.4,.22,0xe8e4d8,14,1.75,-5));
+  reg(7,box(.18,.1,.02,0x5fd08a,14,1.82,-4.88,{emissive:0x1f7a44}));
+  pipe(7,[V(14,1.95,-5),V(14,1.95,-4),V(14,Y1-.12,-4)],0xb87333,.022,.5,.6);
+  pipe(7,[V(14,1.55,-5),V(14,1.55,-6),V(14,Y0+.12,-6)],0xb87333,.022,.5,.6);
+  cable(7,V(14,1.95,-5),true);
+  cubicle(7,11.5,-7.2,1.8,g=>{[-.45,.45].forEach(x=>{g.add(box(.6,.9,.35,0x23272a,x,1.9,-.35));g.add(box(.4,.14,.02,0x5fd08a,x,2.1,-.16,{emissive:0x1f7a44}));});},
+    (p,w)=>{p.add(box(.6,.38,.03,0x23272a,w/2,2.35,.04));p.add(box(.46,.2,.02,0x5fd08a,w/2,2.38,.06,{emissive:0x1f7a44}));
+      lamp(p,w/2-.3,1.95,0x2fb05f);lamp(p,w/2,1.95,0xe23a2e);lamp(p,w/2+.3,1.95,0xf2c230);});
+  cable(7,V(11.5,3.2,-7.2),false);
+  anchors[7]=V(8,2.2,-6);
+
+  // ── 8. 압력 전송기 · 팽창탱크 · 보급수 전자밸브
+  reg(8,cyl(.03,.03,.4,0x999999,3.5,Y0+.3,-6,6)); reg(8,box(.26,.34,.2,0xe8e4d8,3.5,Y0+.66,-6));
+  cable(8,V(3.5,Y0+.83,-6),true);
+  reg(8,cyl(.6,.6,1.5,0xb8322a,16,1.05,-2,24));
+  reg(8,mesh(new THREE.SphereGeometry(.6,24,12,0,Math.PI*2,0,Math.PI/2),mat(0xb8322a),16,1.8,-2));
+  reg(8,mesh(new THREE.SphereGeometry(.6,24,12,0,Math.PI*2,Math.PI/2,Math.PI/2),mat(0xb8322a),16,.3,-2));
+  reg(8,cyl(.09,.09,.04,0xf4f4ef,16,2.45,-2,14));
+  pipe(8,[V(16,.25,-2.6),V(16,.25,-6),V(16,Y0,-6)],"ret",.06,.7,.6);
+  pipe(8,[V(20,1.65,-1),V(13,1.65,-1),V(13,1.65,-6),V(13,Y0+.1,-6)],"cw",.06,.8,.8);
+  reg(8,box(.3,.3,.3,0x2f2f2f,15,1.65,-1)); reg(8,cyl(.12,.12,.25,0x3a5f7a,15,1.95,-1,12));
+  reg(8,cylX(.11,.32,0x2d5f86,17.5,1.65,-1,12));
+  cable(8,V(15,2.1,-1),false);
+  anchors[8]=V(15.2,2.9,-1.8);
+
+  // ── 9(계속). 급탕 공급 · 급탕 TE
+  pipe(9,[V(-1.58,Y1,4.35),V(-.8,Y1,4.35),V(-.8,Y1,4),V(20,Y1,4)],"dhw",.12,2.4);
+  tsensor(9,1,Y1,4); gauge(9,1.7,Y1,4);
+  cable(9,V(1,Y1+.65,4),true);
+  anchors[9]=V(-6.3,3.6,4);
+
+  // ── 10. 고온 차단 스위치 → 급탕 구동기 직결(붉은 선) · 경보등
+  reg(10,cyl(.035,.035,.4,0xd8d8d0,2.8,Y1+.3,4,8));
+  reg(10,box(.3,.3,.24,0xc0392b,2.8,Y1+.62,4));
+  const dial=cyl(.09,.09,.03,0xf4f4ef,2.8,Y1+.62,4.13,14); dial.rotation.x=Math.PI/2; reg(10,dial);
+  pipe(10,[V(2.8,Y1+.77,4),V(2.8,3.85,4),V(-6.3,3.85,4),V(-6.3,Y1+1.07,4)],"hl",.03,1.1,.8);
+  reg(10,mesh(new THREE.SphereGeometry(.09,10,8),mat(0xe23a2e,{emissive:0xe23a2e,emissiveIntensity:.8}),-6.05,Y1+.82,4.23));
+  anchors[10]=V(2.8,3.4,4);
+
+  // ── 11. 환탕 · 환탕펌프 · 저탕조
+  pipe(11,[V(9,Y1,4),V(9,Y1,5.2)],"dhw",.09,1,.6);
+  reg(11,cyl(.9,.9,2.4,0xd9d3c8,9,1.4,6.15,28));
+  reg(11,mesh(new THREE.SphereGeometry(.9,24,10,0,Math.PI*2,0,Math.PI/2),mat(0xd9d3c8),9,2.6,6.15));
+  gauge(11,9.9,1.6,6.15);
+  pipe(11,[V(20,1.5,7.5),V(-.8,1.5,7.5),V(-.8,Y0,7.5),V(-.8,Y0,4.35),V(-1.58,Y0,4.35)],"dhw",.09,1.8);
+  reg(11,cylX(.19,.4,0x7a2a5a,12,1.5,7.5,14)); reg(11,cyl(.17,.17,.45,0x2f6f9f,12,1.92,7.5,14));
+  tsensor(11,15,1.5,7.5);
+  cable(11,V(15,2.15,7.5),true); cable(11,V(12,2.2,7.5),false);
+  pipe(0,[V(20,.45,4.9),V(-.8,.45,4.9),V(-.8,Y0-.1,4.9)],"cw",.07,1,1);
+  anchors[11]=V(10.5,3.4,6.6);
+
+  // ── 6. DDC 자동제어반
+  cubicle(6,DDC.x,DDC.z,2.4,g=>{
+      g.add(box(2,2.3,.04,0xdcd7cd,0,1.75,-.62));
+      g.add(box(.7,.5,.25,0x23272a,-.5,2.5,-.48)); lamp(g,-.7,2.6,0x2fb05f,-.34); lamp(g,-.5,2.6,0xf2c230,-.34);
+      for(let r=0;r<3;r++) for(let i=0;i<6;i++){g.add(box(.22,.42,.18,0x3a3f44,-.65+i*.26,1.95-r*.55,-.5)); g.add(mesh(new THREE.SphereGeometry(.03,6,6),mat(0x5fd08a,{emissive:0x5fd08a,emissiveIntensity:.9}),-.65+i*.26,2.1-r*.55,-.4));}
+      g.add(box(1.9,.08,.12,0x555a5e,0,.75,-.5));
+      g.add(box(.8,.4,.5,0x2a2e31,.45,.42,-.25));},
+    (p,w)=>{p.add(box(.8,.55,.03,0x23272a,w/2,2.35,.04));p.add(box(.66,.4,.02,0x2f5fa0,w/2,2.36,.06,{emissive:0x0d2a55}));
+      lamp(p,w/2-.3,1.85,0x2fb05f);lamp(p,w/2,1.85,0xf2c230);lamp(p,w/2+.3,1.85,0xe23a2e);
+      p.add(box(1.2,.14,.02,0xffffff,w/2,2.82,.04));});
+  anchors[6]=V(DDC.x,3.7,DDC.z+.8);
+
+  // ── 3. 외기온도센서 (북측 외벽 바깥)
+  reg(3,box(.32,.42,.16,0xf3f1ea,-12,3.4,-8.32));
+  reg(3,box(.5,.05,.32,0xd6d1c6,-12,3.66,-8.38));
+  [0,1,2].forEach(i=>reg(3,box(.28,.02,.03,0x9a948a,-12,3.25+i*.08,-8.41)));
+  pipe(3,[V(-12,3.62,-8.25),V(-12,4.25,-8.25),V(-12,4.25,-7.5),V(DDC.x-.6,4.25,-7.5),V(DDC.x-.6,DDC.top,-7.5)],"sig",.028,1.3,.9);
+  // 해 (바깥 기온 표시)
+  const sunM=mesh(new THREE.SphereGeometry(.28,16,12),new THREE.MeshBasicMaterial({color:0xf2c230}),-13.6,5.4,-10.5); reg(3,sunM);
+  anchors[3]=V(-12,4.4,-8.4);
+
+  // ── 12. 관리사무소 중앙감시 PC
+  const OX=27;
+  const office=mesh(new THREE.BoxGeometry(9,3.2,9),glass(0xc9d0d6,.1),OX,1.6,-.5); office.renderOrder=6; scene.add(office); scene.add(edges(office,.5));
+  scene.add(box(9,.08,9,0xa8a198,OX,.04,-.5));
+  reg(12,box(3,.08,1.2,0xc8b79a,OX,.78,-1.6)); [[-1.4,-.5],[1.4,-.5],[-1.4,.5],[1.4,.5]].forEach(p=>reg(12,box(.06,.74,.06,0x6b6158,OX+p[0],.39,-1.6+p[1]*1)));
+  const cv=document.createElement("canvas"); cv.width=512; cv.height=300; const cx=cv.getContext("2d");
+  cx.fillStyle="#0f2238"; cx.fillRect(0,0,512,300);
+  cx.fillStyle="#cfe3ff"; cx.font="bold 24px sans-serif"; cx.fillText("난방·급탕 감시 (예시)",16,34);
+  cx.strokeStyle="#ff7a5c"; cx.lineWidth=6; cx.beginPath(); cx.moveTo(30,120); cx.lineTo(220,120); cx.stroke();
+  cx.strokeStyle="#ffa64d"; cx.beginPath(); cx.moveTo(260,120); cx.lineTo(480,120); cx.stroke();
+  cx.strokeStyle="#6aa8ff"; cx.beginPath(); cx.moveTo(480,170); cx.lineTo(30,170); cx.stroke();
+  cx.fillStyle="#3f5566"; cx.fillRect(215,95,50,100);
+  cx.font="20px sans-serif"; cx.fillStyle="#ffffff";
+  cx.fillText("외기 -3℃",22,80); cx.fillText("공급 52℃ / 설정 53℃",250,95); cx.fillText("TCV 46%",130,105);
+  cx.fillText("차압 · 펌프 41Hz",290,215); cx.fillText("급탕 57℃",30,250);
+  cx.fillStyle="#e23a2e"; cx.fillRect(300,238,190,40); cx.fillStyle="#fff"; cx.font="bold 18px sans-serif"; cx.fillText("경보 0건",360,265);
+  const tex=new THREE.CanvasTexture(cv);
+  reg(12,box(1.6,1,.06,0x23272a,OX,1.45,-2.05));
+  const scr=mesh(new THREE.PlaneGeometry(1.48,.87),new THREE.MeshBasicMaterial({map:tex}),OX,1.45,-2.01); reg(12,scr);
+  reg(12,box(.1,.3,.1,0x333333,OX,.95,-2.05)); reg(12,box(.9,.04,.3,0x2a2a2a,OX,.84,-1.4));
+  reg(12,box(.4,.9,.8,0x2c2f33,OX+1.9,.45,-1.6));
+  pipe(12,[V(DDC.x+.9,DDC.top,DDC.z-.3),V(DDC.x+.9,4.62,DDC.z-.3),V(21,4.62,DDC.z-.3),V(21,4.62,-1.6),V(21,.9,-1.6),V(OX+1.9,.9,-1.6)],"sig",.035,1.4,.9);
+  anchors[12]=V(OX,2.4,-2);
+
+  // ── 13. 현장 조작함(HOA) · 구동기 수동 핸들
+  reg(13,box(.7,.9,.25,0xd9d3c8,-4.8,1.6,-7.85));
+  reg(13,cyl(.11,.11,.08,0x222222,-4.8,1.7,-7.68,16)).rotation.x=Math.PI/2;
+  reg(13,box(.04,.18,.03,0xf2c230,-4.8,1.7,-7.63));
+  reg(13,box(.5,.1,.02,0xffffff,-4.8,1.95,-7.72));
+  lamp(groups[13],-5.05,1.35,0x2fb05f,-7.72); lamp(groups[13],-4.55,1.35,0xf2c230,-7.72);
+  [[-6.3,-4],[-6.3,4]].forEach(p=>{const w=mesh(new THREE.TorusGeometry(.2,.035,8,20),mat(0xd0a020),p[0],Y1+1.12,p[1]);w.rotation.x=Math.PI/2;reg(13,w);
+    reg(13,cyl(.03,.03,.12,0x777777,p[0],Y1+1.08,p[1],6));});
+  anchors[13]=V(-4.8,2.6,-7.6);
+
+  // 하이라이트 링
+  const ring=mesh(new THREE.RingGeometry(.9,1.05,40),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.9,side:THREE.DoubleSide,depthTest:false}));
+  ring.renderOrder=20; scene.add(ring);
+
+  const VIEWS={
+    0:[V(7,30,38),V(6,1,0)],
+    1:[V(-10.5,4.8,7),V(-14.5,1.7,0)],
+    2:[V(-9.2,3.4,5.6),V(-12.3,1.4,.3)],
+    3:[V(-9.2,4.9,-13.2),V(-11.8,3.5,-8.3)],
+    4:[V(4.8,4.6,1.4),V(1.6,1.8,-4.8)],
+    5:[V(-3.4,4.8,.6),V(-6.4,2.6,-4)],
+    6:[V(-10.6,3.3,-2.6),V(-8,1.8,-7)],
+    7:[V(12.5,5,.8),V(9.5,1.2,-6)],
+    8:[V(19.5,4.6,3.5),V(14.5,1.3,-3)],
+    9:[V(-2.5,5,9.5),V(-3.8,2.2,4)],
+    10:[V(5.2,4.3,7.6),V(1.2,2.9,4)],
+    11:[V(16,5.5,13.5),V(10,1.6,6.2)],
+    12:[V(31,4.6,4.5),V(27,1.3,-1.8)],
+    13:[V(-1.4,4.4,-1.2),V(-5.4,2,-6.4)]
+  };
+  let tween=null, sel=1, hoverStep=0;
+  function fit(p,t){const asp=view.clientWidth/Math.max(1,view.clientHeight);const k=asp<1?1.55:asp<1.3?1.2:1;return t.clone().add(p.clone().sub(t).multiplyScalar(k));}
+  function flyTo(i,instant){const [p,t]=VIEWS[i];const pp=fit(p,t);
+    if(REDUCE||instant){camera.position.copy(pp);controls.target.copy(t);controls.update();tween=null;return;}
+    tween={p0:camera.position.clone(),t0:controls.target.clone(),p1:pp,t1:t.clone(),s:performance.now(),d:1500};}
+  function paint(){
+    for(let i=1;i<=N;i++){
+      groups[i].traverse(o=>{ if(!o.isMesh||!o.material.emissive) return;
+        if(o.userData.baseE===undefined) o.userData.baseE=o.material.emissive.getHex();
+        if(i===sel){o.material.emissive.setHex(0xffb15c);o.userData.hl=true;}
+        else {o.material.emissive.setHex(o.userData.baseE);o.material.emissiveIntensity=1;o.userData.hl=false;}
+      });
+    }
+  }
+  const tags={};
+  STEPS.forEach(s=>{const b=document.createElement("button");b.type="button";b.className="tag";b.dataset.n=s.n;
+    b.style.setProperty("--c",ZONE[s.z].c);b.innerHTML=`<i>${s.n}</i><span>${s.tag}</span><em>${s.t===s.tag?"":s.t}</em>`;
+    b.setAttribute("aria-label",s.n+"단계 "+s.t);
+    b.onclick=()=>{stopTour();select(s.n);};labelsEl.appendChild(b);tags[s.n]=b;});
+  function theme(){
+    const cs=getComputedStyle(document.documentElement), g=k=>cs.getPropertyValue(k).trim()||"#888";
+    const bg=new THREE.Color(g("--scene-bg"));
+    scene.background=bg; scene.fog=new THREE.Fog(bg,90,200);
+    groundMat.color.set(g("--scene-ground"));
+    const ln=new THREE.Color(g("--scene-line")); edgeMats.forEach(m=>m.color.copy(ln));
+    ring.material.color.set(g("--focus"));
+    const white=new THREE.Color(0xffffff);
+    Object.keys(colorMats).forEach(k=>{const c=new THREE.Color(g(TOKEN[k]));
+      colorMats[k].forEach(o=>{o.m.color.copy(c); if(o.p) o.m.color.lerp(white,.45);});});
+  }
+  theme();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change",theme);
+  new MutationObserver(theme).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme","style","class"]});
+  function resize(){const w=view.clientWidth,h=view.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+  new ResizeObserver(resize).observe(view); resize();
+  const ray=new THREE.Raycaster(), mv=new THREE.Vector2(); let down=null;
+  function hit(e){const r=canvas.getBoundingClientRect();mv.set(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);ray.setFromCamera(mv,camera);
+    const h=ray.intersectObjects(pickables,false).find(x=>x.object.visible);return h?h.object.userData.step:0;}
+  canvas.addEventListener("pointerdown",e=>{down=[e.clientX,e.clientY];stopTour();tween=null;});
+  canvas.addEventListener("pointerup",e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<6){const s=hit(e);if(s)select(s);}down=null;});
+  let lastHover=0;
+  canvas.addEventListener("pointermove",e=>{if(e.buttons||e.pointerType!=="mouse")return;const now=performance.now();if(now-lastHover<60)return;lastHover=now;
+    hoverStep=hit(e);canvas.style.cursor=hoverStep?"pointer":"grab";});
+  const tmp=new THREE.Vector3(); let last=performance.now();
+  function loop(now){
+    const dt=Math.min(.05,(now-last)/1000); last=now;
+    if(tween){let k=Math.min(1,(now-tween.s)/tween.d);k=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;
+      camera.position.lerpVectors(tween.p0,tween.p1,k);controls.target.lerpVectors(tween.t0,tween.t1,k);if(k>=1)tween=null;}
+    controls.update();
+    const t=now/1000;
+    flows.forEach(f=>{const u=REDUCE?f.off:((f.off+t*f.speed/f.len)%1);f.s.position.copy(f.c.getPointAt(u));});
+    doors.forEach(d=>{const target=(d.step===sel||(sel===13&&d.step===6))?-1.9:0;d.a+=(target-d.a)*Math.min(1,dt*5);d.pivot.rotation.y=d.a;});
+    const standby=Math.floor(t/10)%pumps.length;
+    if(!REDUCE) pumps.forEach((p,i)=>{if(i!==standby)p.disk.rotation.x+=dt*14;});
+    const pulse=REDUCE?.35:.22+.18*Math.sin(t*3.2);
+    groups[sel].traverse(o=>{if(o.isMesh&&o.userData.hl)o.material.emissiveIntensity=pulse;});
+    ring.position.copy(anchors[sel]); ring.quaternion.copy(camera.quaternion);
+    const sc=camera.position.distanceTo(ring.position)*.045*(REDUCE?1:1+.12*Math.sin(t*3.2)); ring.scale.setScalar(sc);
+    renderer.render(scene,camera);
+    const w=view.clientWidth,h=view.clientHeight, show=$("#btnTags").getAttribute("aria-pressed")==="true";
+    for(let i=1;i<=N;i++){const el=tags[i];tmp.copy(anchors[i]).project(camera);
+      const vis=tmp.z<1&&tmp.x>-1.1&&tmp.x<1.1&&tmp.y>-1.1&&tmp.y<1.1&&(show||i===sel);
+      if(!vis){el.hidden=true;continue;} el.hidden=false;
+      const yo = i===sel? -26 : -16;
+      el.style.transform=`translate(${(tmp.x*.5+.5)*w}px,${(-tmp.y*.5+.5)*h+yo}px) translate(-50%,-50%)`;
+      el.classList.toggle("dim",i!==sel&&i!==hoverStep&&tmp.z>.995);}
+    requestAnimationFrame(loop);
+  }
+  return {
+    focus(n,o){sel=n;paint();flyTo(n,o&&o.instant);},
+    overview(instant){flyTo(0,instant);},
+    start(){requestAnimationFrame(loop);}
+  };
+}
+
+// ───────── 시작 ─────────
+try{ three=init3D(); }catch(e){
+  three=null;
+  const d=document.createElement("div");d.className="nogl";
+  d.innerHTML="<p>이 브라우저에서는 3D 모형을 불러오지 못했습니다.<br>오른쪽 설명과 아래 제어 루프도로 같은 내용을 따라갈 수 있습니다.</p>";
+  view.appendChild(d); canvas.hidden=true; document.querySelector(".tools").hidden=true; document.querySelector(".hint").hidden=true;
+}
+const m=/^#s(\d{1,2})$/.exec(location.hash||""); const first=m&&+m[1]>=1&&+m[1]<=N?+m[1]:1;
+if(three){ three.focus(first,{instant:true}); if(!m) three.overview(true); three.start(); }
+cur=first; renderPanel();
+
+$("#btnAll").onclick=()=>{stopTour(); if(three) three.overview();};
+$("#btnTags").onclick=e=>{const b=e.currentTarget;b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")==="true"?"false":"true");};
+$("#btnTour").onclick=e=>{
+  if(tour){stopTour();return;}
+  const b=e.currentTarget;b.setAttribute("aria-pressed","true");b.textContent="투어 멈춤";
+  select(cur===N?1:cur);
+  tour=setInterval(()=>{ if(cur>=N){stopTour();return;} select(cur+1); },7000);
+};
+window.addEventListener("hashchange",()=>{const k=/^#s(\d{1,2})$/.exec(location.hash);if(k&&+k[1]!==cur&&+k[1]>=1&&+k[1]<=N)select(+k[1]);});
+})();
+</script>
