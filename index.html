@@ -2,6 +2,17 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
+<!-- 래온 이용 통계: GoatCounter (쿠키 없음, 입력한 업무 데이터는 수집하지 않음) -->
+<script>
+window.goatcounter={path:function(){return location.pathname}};
+(function(){
+ function ev(p,t){var go=function(){try{window.goatcounter.count({path:p,title:t,event:true})}catch(e){}};
+  if(window.goatcounter&&window.goatcounter.count)go();else addEventListener('load',function(){setTimeout(go,1000)})}
+ addEventListener('appinstalled',function(){ev('install:'+location.pathname,'PC 설치')});
+ if(matchMedia('(display-mode: standalone), (display-mode: minimal-ui)').matches)ev('launch:'+location.pathname,'설치앱으로 실행');
+})();
+</script>
+<script data-goatcounter="https://raeon.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="수전·급수·소방·난방급탕·오수배수·승강기·홈네트워크·주차장 환기와 EV 충전·난방 자동제어, 9편 115단계를 3D로 따라가는 공동주택 설비 교육자료 (래온)">
 <meta property="og:type" content="website">
